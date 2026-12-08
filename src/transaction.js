@@ -251,7 +251,11 @@ class __WriteBatcher {
   __extractError (params, error) {
     const reasons = error.CancellationReasons
     error = new AWSError('extract error', error)
-    assert(reasons, 'error missing reasons: ' + error)
+    if (!reasons) {
+      // Not a cancellation (e.g. throttled); keep the AWS code so
+      // __isRetryable can match it
+      return error
+    }
 
     const allErrors = []
 
@@ -279,6 +283,10 @@ class __WriteBatcher {
               transact[method].Item
             )
             break
+        }
+        if (!model) {
+          // A read of a missing item failed its check: contention, so retry
+          continue
         }
         let CustomErrorCls
         if (model.__toBeDeleted) {

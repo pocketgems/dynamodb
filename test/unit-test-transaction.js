@@ -1143,6 +1143,45 @@ class TransactionRetryTest extends QuickTransactionTest {
     await this.expectRetries(err, 1, 2)
   }
 
+  async testThrottledTransactWriteRetries () {
+    // A rejection without CancellationReasons keeps its AWS error code
+    const daxClient = db.__private.__WriteBatcher.prototype.daxClient
+    const throttled = new Error('Throughput exceeds the current capacity')
+    throttled.name = 'ProvisionedThroughputExceededException'
+    const spy = jest.spyOn(daxClient, 'transactWrite')
+      .mockRejectedValueOnce(throttled)
+    let attempts = 0
+    try {
+      await db.Transaction.run({ initialBackoff: 1 }, async tx => {
+        attempts++
+        await tx.get(TransactionExample, uuidv4())
+        tx.create(TransactionExample, { id: uuidv4() })
+      })
+    } finally {
+      spy.mockRestore()
+    }
+    expect(attempts).toBe(2)
+  }
+
+  async testContentionOnMissingItemRetries () {
+    // Another tx creates an item this tx read as missing
+    const missingId = uuidv4()
+    const id = uuidv4()
+    let attempts = 0
+    await db.Transaction.run({ initialBackoff: 1 }, async tx => {
+      attempts++
+      const missing = await tx.get(TransactionExample, missingId)
+      if (attempts === 1) {
+        expect(missing).toBe(undefined)
+        await db.Transaction.run(tx2 => {
+          tx2.create(TransactionExample, { id: missingId })
+        })
+      }
+      tx.create(TransactionExample, { id })
+    })
+    expect(attempts).toBe(2)
+  }
+
   testIsRetryableErrors () {
     const err = new Error()
     expect(db.Transaction.__isRetryable(err)).toBe(false)

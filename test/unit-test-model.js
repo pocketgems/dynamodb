@@ -1343,11 +1343,11 @@ class WriteBatcherTest extends BaseTest {
       __src: itemSourceCreate
     })
 
-    try {
-      batcher.__extractError({}, { oops: 'unexpected error structure' })
-    } catch (e) {
-      expect(e.message).toContain('error missing reasons')
-    }
+    const throttled = new Error('throughput exceeded')
+    throttled.name = 'ProvisionedThroughputExceededException'
+    const extracted = batcher.__extractError({}, throttled)
+    expect(extracted.code).toBe('ProvisionedThroughputExceededException')
+    expect(extracted.message).toBe('throughput exceeded')
 
     const row = { _id: '123' }
     reasons.push({
